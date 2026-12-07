@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import { api, errorText } from "./api";
 import type { HabitItem, RecordItem } from "./types";
 
@@ -183,6 +183,76 @@ function initialValues(module: string, item?: RecordItem): Record<string, string
   return values;
 }
 
+/**
+ * 自适应高度的多行输入框：打开时就把已有内容整段撑开，输入时跟着长高，内容删掉再缩回去。
+ * 侧栏（Sheet）里的所有长文本字段都走这个组件，不再固定成 78px 的小框。
+ */
+export function AutoGrowTextarea({
+  id,
+  value,
+  placeholder,
+  onChange,
+}: {
+  id?: string;
+  value: string;
+  placeholder?: string;
+  onChange: (event: ChangeEvent<HTMLTextAreaElement>) => void;
+}) {
+  const ref = useRef<HTMLTextAreaElement | null>(null);
+
+  const fit = useCallback(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = "auto";
+    const styles = window.getComputedStyle(el);
+    const border = (Number.parseFloat(styles.borderTopWidth) || 0) + (Number.parseFloat(styles.borderBottomWidth) || 0);
+    el.style.height = `${Math.ceil(el.scrollHeight + border)}px`;
+  }, []);
+
+  // 首次渲染和每次取值变化后立刻量一次高度，避免先闪一下小框再跳。
+  useLayoutEffect(() => {
+    fit();
+  }, [fit, value]);
+
+  useEffect(() => {
+    const onResize = () => fit();
+    window.addEventListener("resize", onResize);
+    // 中文字体晚加载会改变行高，字体就绪后重新量一次。
+    if (typeof document !== "undefined" && document.fonts?.ready) {
+      void document.fonts.ready.then(() => fit());
+    }
+    // 侧栏宽度变化（窗口缩放、移动端断点）时重新折行。
+    let observer: ResizeObserver | null = null;
+    const parent = ref.current?.parentElement;
+    if (typeof ResizeObserver !== "undefined" && parent) {
+      let lastWidth = ref.current?.clientWidth ?? 0;
+      observer = new ResizeObserver(() => {
+        const width = ref.current?.clientWidth ?? 0;
+        if (width === lastWidth) return;
+        lastWidth = width;
+        fit();
+      });
+      observer.observe(parent);
+    }
+    return () => {
+      window.removeEventListener("resize", onResize);
+      observer?.disconnect();
+    };
+  }, [fit]);
+
+  return (
+    <textarea
+      ref={ref}
+      id={id}
+      className="auto-grow"
+      rows={1}
+      value={value}
+      placeholder={placeholder}
+      onChange={onChange}
+    />
+  );
+}
+
 export function RecordForm({
   module,
   item,
@@ -265,7 +335,7 @@ export function RecordForm({
             {field.required ? <span className="req">*</span> : null}
           </label>
           {field.type === "textarea" ? (
-            <textarea
+            <AutoGrowTextarea
               id={`f-${field.name}`}
               value={values[field.name] || ""}
               placeholder={field.placeholder}
@@ -568,15 +638,27 @@ export function ReviewForm({
     <div className="record-form">
       <div className="field">
         <label>这周真正推进了什么？</label>
-        <textarea value={values.wins} placeholder="写结果，不写忙碌" onChange={(event) => setValues({ ...values, wins: event.target.value })} />
+        <AutoGrowTextarea
+          value={values.wins}
+          placeholder="写结果，不写忙碌"
+          onChange={(event) => setValues({ ...values, wins: event.target.value })}
+        />
       </div>
       <div className="field">
         <label>卡在哪、需要谁配合？</label>
-        <textarea value={values.blockers} placeholder="写具体卡点，不写情绪" onChange={(event) => setValues({ ...values, blockers: event.target.value })} />
+        <AutoGrowTextarea
+          value={values.blockers}
+          placeholder="写具体卡点，不写情绪"
+          onChange={(event) => setValues({ ...values, blockers: event.target.value })}
+        />
       </div>
       <div className="field">
         <label>下周最重要的一件是什么？</label>
-        <textarea value={values.next_focus} placeholder="只写一件" onChange={(event) => setValues({ ...values, next_focus: event.target.value })} />
+        <AutoGrowTextarea
+          value={values.next_focus}
+          placeholder="只写一件"
+          onChange={(event) => setValues({ ...values, next_focus: event.target.value })}
+        />
       </div>
       <div className="form-actions">
         <button type="button" onClick={onCancel}>

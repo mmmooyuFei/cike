@@ -566,6 +566,8 @@ span.avatar-big { background: linear-gradient(140deg, var(--avatar-a), var(--ava
   width: 100%; border: 1px solid var(--line); border-radius: 7px; padding: 9px 11px; background: var(--field); color: var(--ink); font-size: 13.5px;
 }
 .field textarea { min-height: 78px; resize: vertical; line-height: 1.65; }
+/* 侧栏里的自适应文本框：高度由内容决定，所以关掉手动拖动和内部滚动条 */
+.field textarea.auto-grow { resize: none; overflow-y: hidden; display: block; }
 .field input:disabled, .field input[readonly] { background: var(--field-3); color: var(--ink-muted); }
 .field-hint { font-size: 11px; color: var(--ink-hint); margin-top: 4px; }
 .field .req { color: var(--red); margin-left: 2px; }
