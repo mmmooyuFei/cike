@@ -545,6 +545,7 @@ a.btn {
 /* 排序方式：跟视图切换同一套药丸，但前面带一个字标，免得两组控件看起来像一回事 */
 .sort-group { display: inline-flex; align-items: center; gap: 6px; }
 .sort-label { font-size: 11px; letter-spacing: 0.4px; color: var(--sub); }
+.sort-group .sort-arrow { font-size: 12px; line-height: 1; opacity: 0.75; }
 
 /* 列表视图里的日志正文（卡片视图走 .log-body） */
 .log-text {

@@ -4,64 +4,85 @@ import { useViewMode, ViewToggle } from "../components";
 import type { AppContextValue, RecordItem } from "../types";
 
 type Filter = "all" | "today" | "overdue" | "done";
-type SortMode = "date" | "status";
+type SortField = "date" | "status";
+type SortDirection = "asc" | "desc";
 
 const FILTER_LABEL: Record<Filter, string> = { all: "全部", today: "今天", overdue: "逾期", done: "已完成" };
 
 const SORT_KEY = "cike_todo_sort";
 
-const SORT_OPTIONS: { key: SortMode; label: string; hint: string }[] = [
-  { key: "date", label: "日期倒序", hint: "截止日期晚的在前，没设截止的排最后" },
-  { key: "status", label: "状态倒序", hint: "未完成的在前、已完成的在后，同组内仍按日期倒序" },
+const SORT_FIELDS: { key: SortField; label: string; hint: string }[] = [
+  { key: "date", label: "日期", hint: "按截止日期排；没设截止的始终排最后" },
+  { key: "status", label: "状态", hint: "按未完成 / 已完成分组，组内仍按截止日期排" },
 ];
+
+const DIRECTION_LABEL: Record<SortDirection, string> = { asc: "正序", desc: "倒序" };
+
+const DIRECTION_HINT: Record<SortField, Record<SortDirection, string>> = {
+  date: { asc: "截止日期早的在前（越近越靠上）", desc: "截止日期晚的在前" },
+  status: { asc: "已完成在前，未完成在后", desc: "未完成在前，已完成在后" },
+};
 
 function todayIso(): string {
   const now = new Date();
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
 }
 
-/** 排序偏好存在本地：这是列表的显示习惯，不该每次都重设。 */
-function useTodoSort(): [SortMode, (mode: SortMode) => void] {
-  const [mode, setMode] = useState<SortMode>(() => {
+type SortChoice = { field: SortField; direction: SortDirection };
+
+/** 排序偏好存在本地：这是列表的显示习惯，不该每次都重设。兼容旧的 "date"/"status" 单值。 */
+function useTodoSort(): [SortChoice, (next: SortChoice) => void] {
+  const [choice, setChoice] = useState<SortChoice>(() => {
     try {
-      return localStorage.getItem(SORT_KEY) === "status" ? "status" : "date";
+      const raw = localStorage.getItem(SORT_KEY) || "";
+      const [field, direction] = raw.split(":");
+      return {
+        field: field === "status" ? "status" : "date",
+        direction: direction === "asc" ? "asc" : "desc",
+      };
     } catch {
-      return "date";
+      return { field: "date", direction: "desc" };
     }
   });
-  const update = (next: SortMode) => {
-    setMode(next);
+  const update = (next: SortChoice) => {
+    setChoice(next);
     try {
-      localStorage.setItem(SORT_KEY, next);
+      localStorage.setItem(SORT_KEY, `${next.field}:${next.direction}`);
     } catch {
       /* 隐私模式下写不了就算了，只影响本次 */
     }
   };
-  return [mode, update];
+  return [choice, update];
 }
 
 function dueOf(item: RecordItem): string {
   return item.due_date ? String(item.due_date).slice(0, 10) : "";
 }
 
-/** 日期倒序：截止日期晚的在前，没设截止的始终压到最后；同一天按记录 id 新的在前。 */
-function byDateDesc(a: RecordItem, b: RecordItem): number {
+/**
+ * 一个比较器管两种字段、两个方向。
+ *
+ * 方向只翻转「谁在前」，但「没设截止日期」的条目两个方向下都压到最后 ——
+ * 否则点一下正序，没排期的事全浮到最上面。
+ * 状态这一维：倒序 = 未完成在前（默认，最常用的视角），正序 = 已完成在前。
+ */
+function compareTodos(a: RecordItem, b: RecordItem, field: SortField, direction: SortDirection): number {
+  if (field === "status") {
+    const rankA = a.status === "done" ? 1 : 0;
+    const rankB = b.status === "done" ? 1 : 0;
+    if (rankA !== rankB) return direction === "desc" ? rankA - rankB : rankB - rankA;
+  }
   const left = dueOf(a);
   const right = dueOf(b);
   if (left !== right) {
     if (!left) return 1;
     if (!right) return -1;
+    if (direction === "asc") return left < right ? -1 : 1;
     return left < right ? 1 : -1;
   }
-  return Number(b.id ?? 0) - Number(a.id ?? 0);
-}
-
-/** 状态倒序：未完成在前、已完成在后；同组内沿用日期倒序，切换时只有分组变、顺序不乱。 */
-function byStatusDesc(a: RecordItem, b: RecordItem): number {
-  const left = a.status === "done" ? 1 : 0;
-  const right = b.status === "done" ? 1 : 0;
-  if (left !== right) return left - right;
-  return byDateDesc(a, b);
+  const idA = Number(a.id ?? 0);
+  const idB = Number(b.id ?? 0);
+  return direction === "asc" ? idA - idB : idB - idA;
 }
 
 export function Todos({ ctx }: { ctx: AppContextValue }) {
@@ -73,7 +94,6 @@ export function Todos({ ctx }: { ctx: AppContextValue }) {
   const [busyId, setBusyId] = useState<number | null>(null);
   const [view, setView] = useViewMode();
   const [sort, setSort] = useTodoSort();
-
   const load = async () => {
     setLoading(true);
     setError("");
@@ -118,7 +138,7 @@ export function Todos({ ctx }: { ctx: AppContextValue }) {
   });
 
   // 排序在筛选之后做：切筛选时顺序不变，只是列表内容变。
-  const sorted = [...visible].sort(sort === "status" ? byStatusDesc : byDateDesc);
+  const sorted = [...visible].sort((a, b) => compareTodos(a, b, sort.field, sort.direction));
 
   const toggle = async (item: RecordItem) => {
     if (busyId !== null) return;
@@ -169,19 +189,30 @@ export function Todos({ ctx }: { ctx: AppContextValue }) {
         <div className="toolbar-right">
           <div className="sort-group">
             <span className="sort-label">排序</span>
-            <div className="view-toggle" role="group" aria-label="切换排序方式">
-              {SORT_OPTIONS.map((option) => (
+            <div className="view-toggle" role="group" aria-label="排序依据">
+              {SORT_FIELDS.map((option) => (
                 <button
                   type="button"
                   key={option.key}
-                  className={sort === option.key ? "on" : ""}
-                  aria-pressed={sort === option.key}
+                  className={sort.field === option.key ? "on" : ""}
+                  aria-pressed={sort.field === option.key}
                   title={option.hint}
-                  onClick={() => setSort(option.key)}
+                  onClick={() => setSort({ ...sort, field: option.key })}
                 >
                   <span>{option.label}</span>
                 </button>
               ))}
+            </div>
+            <div className="view-toggle" role="group" aria-label="排序方向">
+              <button
+                type="button"
+                aria-label={`排序方向：${DIRECTION_LABEL[sort.direction]}`}
+                title={`${DIRECTION_HINT[sort.field][sort.direction]}（点击切换正序 / 倒序）`}
+                onClick={() => setSort({ ...sort, direction: sort.direction === "desc" ? "asc" : "desc" })}
+              >
+                <span>{DIRECTION_LABEL[sort.direction]}</span>
+                <span className="sort-arrow" aria-hidden="true">{sort.direction === "desc" ? "↓" : "↑"}</span>
+              </button>
             </div>
           </div>
           <ViewToggle mode={view} onChange={setView} />
