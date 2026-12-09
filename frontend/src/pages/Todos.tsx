@@ -4,12 +4,64 @@ import { useViewMode, ViewToggle } from "../components";
 import type { AppContextValue, RecordItem } from "../types";
 
 type Filter = "all" | "today" | "overdue" | "done";
+type SortMode = "date" | "status";
 
 const FILTER_LABEL: Record<Filter, string> = { all: "全部", today: "今天", overdue: "逾期", done: "已完成" };
+
+const SORT_KEY = "cike_todo_sort";
+
+const SORT_OPTIONS: { key: SortMode; label: string; hint: string }[] = [
+  { key: "date", label: "日期倒序", hint: "截止日期晚的在前，没设截止的排最后" },
+  { key: "status", label: "状态倒序", hint: "未完成的在前、已完成的在后，同组内仍按日期倒序" },
+];
 
 function todayIso(): string {
   const now = new Date();
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+}
+
+/** 排序偏好存在本地：这是列表的显示习惯，不该每次都重设。 */
+function useTodoSort(): [SortMode, (mode: SortMode) => void] {
+  const [mode, setMode] = useState<SortMode>(() => {
+    try {
+      return localStorage.getItem(SORT_KEY) === "status" ? "status" : "date";
+    } catch {
+      return "date";
+    }
+  });
+  const update = (next: SortMode) => {
+    setMode(next);
+    try {
+      localStorage.setItem(SORT_KEY, next);
+    } catch {
+      /* 隐私模式下写不了就算了，只影响本次 */
+    }
+  };
+  return [mode, update];
+}
+
+function dueOf(item: RecordItem): string {
+  return item.due_date ? String(item.due_date).slice(0, 10) : "";
+}
+
+/** 日期倒序：截止日期晚的在前，没设截止的始终压到最后；同一天按记录 id 新的在前。 */
+function byDateDesc(a: RecordItem, b: RecordItem): number {
+  const left = dueOf(a);
+  const right = dueOf(b);
+  if (left !== right) {
+    if (!left) return 1;
+    if (!right) return -1;
+    return left < right ? 1 : -1;
+  }
+  return Number(b.id ?? 0) - Number(a.id ?? 0);
+}
+
+/** 状态倒序：未完成在前、已完成在后；同组内沿用日期倒序，切换时只有分组变、顺序不乱。 */
+function byStatusDesc(a: RecordItem, b: RecordItem): number {
+  const left = a.status === "done" ? 1 : 0;
+  const right = b.status === "done" ? 1 : 0;
+  if (left !== right) return left - right;
+  return byDateDesc(a, b);
 }
 
 export function Todos({ ctx }: { ctx: AppContextValue }) {
@@ -20,6 +72,7 @@ export function Todos({ ctx }: { ctx: AppContextValue }) {
   const [error, setError] = useState("");
   const [busyId, setBusyId] = useState<number | null>(null);
   const [view, setView] = useViewMode();
+  const [sort, setSort] = useTodoSort();
 
   const load = async () => {
     setLoading(true);
@@ -63,6 +116,9 @@ export function Todos({ ctx }: { ctx: AppContextValue }) {
     if (filter === "overdue") return Boolean(item.due_date && String(item.due_date) < todayIso());
     return true;
   });
+
+  // 排序在筛选之后做：切筛选时顺序不变，只是列表内容变。
+  const sorted = [...visible].sort(sort === "status" ? byStatusDesc : byDateDesc);
 
   const toggle = async (item: RecordItem) => {
     if (busyId !== null) return;
@@ -111,6 +167,23 @@ export function Todos({ ctx }: { ctx: AppContextValue }) {
           ))}
         </div>
         <div className="toolbar-right">
+          <div className="sort-group">
+            <span className="sort-label">排序</span>
+            <div className="view-toggle" role="group" aria-label="切换排序方式">
+              {SORT_OPTIONS.map((option) => (
+                <button
+                  type="button"
+                  key={option.key}
+                  className={sort === option.key ? "on" : ""}
+                  aria-pressed={sort === option.key}
+                  title={option.hint}
+                  onClick={() => setSort(option.key)}
+                >
+                  <span>{option.label}</span>
+                </button>
+              ))}
+            </div>
+          </div>
           <ViewToggle mode={view} onChange={setView} />
           <input
             type="search"
@@ -162,7 +235,7 @@ export function Todos({ ctx }: { ctx: AppContextValue }) {
         </div>
       ) : view === "cards" ? (
         <div className="list-grid">
-          {visible.map((item) => {
+          {sorted.map((item) => {
             const done = item.status === "done";
             const due = item.due_date ? String(item.due_date).slice(0, 10) : "";
             const late = !done && Boolean(due) && due < todayIso();
@@ -205,7 +278,7 @@ export function Todos({ ctx }: { ctx: AppContextValue }) {
         </div>
       ) : (
         <div className="stack">
-          {visible.map((item) => {
+          {sorted.map((item) => {
             const done = item.status === "done";
             const priority = String(item.priority || "P1");
             return (
