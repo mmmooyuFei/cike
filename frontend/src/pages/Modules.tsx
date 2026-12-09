@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { api, errorText } from "../api";
-import { MODULE_LABELS } from "../components";
+import { MODULE_LABELS, useViewMode, ViewToggle } from "../components";
 import type { AppContextValue, RecordItem } from "../types";
 
 function isoToday(): string {
@@ -16,6 +16,14 @@ function fmtDay(value: unknown): string {
   return value ? String(value).slice(0, 10) : "未填日期";
 }
 
+function weekdayZh(value: unknown): string {
+  const raw = String(value || "").slice(0, 10);
+  if (!raw) return "";
+  const date = new Date(`${raw}T00:00:00`);
+  if (Number.isNaN(date.getTime())) return "";
+  return ["周日", "周一", "周二", "周三", "周四", "周五", "周六"][date.getDay()];
+}
+
 function num(value: unknown): number {
   return Number(value || 0);
 }
@@ -26,6 +34,7 @@ export function ModulePage({ module, ctx }: { module: string; ctx: AppContextVal
   const [error, setError] = useState("");
   const [account, setAccount] = useState("全部");
   const [punching, setPunching] = useState(false);
+  const [view, setView] = useViewMode();
 
   const load = async () => {
     setLoading(true);
@@ -102,9 +111,15 @@ export function ModulePage({ module, ctx }: { module: string; ctx: AppContextVal
   );
 
   if (loading) {
-    return (
+    return view === "cards" ? (
+      <div className="list-grid">
+        {Array.from({ length: 6 }).map((_, index) => (
+          <div className="skeleton card-skeleton" key={index} />
+        ))}
+      </div>
+    ) : (
       <div className="stack">
-        {Array.from({ length: 3 }).map((_, index) => (
+        {Array.from({ length: 5 }).map((_, index) => (
           <div className="skeleton row-skeleton" key={index} />
         ))}
       </div>
@@ -177,9 +192,77 @@ export function ModulePage({ module, ctx }: { module: string; ctx: AppContextVal
   if (module === "daily") {
     return (
       <div>
-        {header}
+        <div className="toolbar">
+          <div className="muted">{`共 ${items.length} 条`}</div>
+          <div className="btn-row">
+            <ViewToggle mode={view} onChange={setView} />
+            <button type="button" className="primary" onClick={() => ctx.openForm(module)}>
+              ＋ {MODULE_LABELS[module]}
+            </button>
+          </div>
+        </div>
         {items.length === 0 ? (
           <Empty title="还没有每日日志" body="今天做了什么、明天打算、卡在哪。同一天只保留一条。" action={() => ctx.openForm(module)} examples={["今天谈定了排产，明天跟进样品确认", "卡点：物流报价没回，明天再催"]} />
+        ) : view === "cards" ? (
+          <div className="list-grid is-log">
+            {items.map((item) => (
+              <article
+                className="list-card clickable log-card"
+                key={String(item.id)}
+                role="button"
+                tabIndex={0}
+                onClick={() => ctx.openForm(module, item)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" || event.key === " ") {
+                    event.preventDefault();
+                    ctx.openForm(module, item);
+                  }
+                }}
+              >
+                <div className="lc-top">
+                  <div className="lc-title">
+                    {fmtDay(item.log_date)}
+                    {weekdayZh(item.log_date) ? <span className="log-weekday">{weekdayZh(item.log_date)}</span> : null}
+                  </div>
+                  <div className="lc-actions">
+                    <button
+                      type="button"
+                      className="ghost"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        ctx.openForm(module, item);
+                      }}
+                    >
+                      编辑
+                    </button>
+                    <button
+                      type="button"
+                      className="ghost danger-text"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        void remove(item);
+                      }}
+                    >
+                      删除
+                    </button>
+                  </div>
+                </div>
+                <p className="log-body">{String(item.content || "（没有写今日内容）")}</p>
+                {item.tomorrow_plan ? (
+                  <p className="log-sub">
+                    <b>明天</b>
+                    {String(item.tomorrow_plan)}
+                  </p>
+                ) : null}
+                {item.blockers ? (
+                  <p className="log-sub">
+                    <b>卡点</b>
+                    {String(item.blockers)}
+                  </p>
+                ) : null}
+              </article>
+            ))}
+          </div>
         ) : (
           <div className="stack">
             {items.map((item) => (
@@ -197,8 +280,18 @@ export function ModulePage({ module, ctx }: { module: string; ctx: AppContextVal
                 </div>
                 <div className="panel-body">
                   <p className="log-text">{String(item.content || "（没有写今日内容）")}</p>
-                  {item.tomorrow_plan ? <p className="log-text"><b>明天：</b>{String(item.tomorrow_plan)}</p> : null}
-                  {item.blockers ? <p className="log-text"><b>卡点：</b>{String(item.blockers)}</p> : null}
+                  {item.tomorrow_plan ? (
+                    <p className="log-text">
+                      <b>明天：</b>
+                      {String(item.tomorrow_plan)}
+                    </p>
+                  ) : null}
+                  {item.blockers ? (
+                    <p className="log-text">
+                      <b>卡点：</b>
+                      {String(item.blockers)}
+                    </p>
+                  ) : null}
                 </div>
               </article>
             ))}
@@ -218,39 +311,80 @@ export function ModulePage({ module, ctx }: { module: string; ctx: AppContextVal
     const hits = last7.filter((item) => item.achieved).length;
     return (
       <div>
-        <div className="kpi-grid two">
-          <div className="kpi">
-            <div className="label">近 7 天平均睡眠</div>
-            <div className="value">{avg ?? "—"}<span>小时</span></div>
-            <div className="hint">只统计有记录的日期</div>
+        <div className="stat-strip">
+          <div className="stat">
+            <span className="stat-label">近 7 天平均睡眠</span>
+            <b>
+              {avg ?? "—"}
+              <i>小时</i>
+            </b>
+            <span className="stat-hint">只统计有记录的日期</span>
           </div>
-          <div className="kpi">
-            <div className="label">起床达标</div>
-            <div className="value">{hits}<span>天</span></div>
-            <div className="hint">{last7.length ? `${Math.round((hits / last7.length) * 100)}% 达标` : "还没有打卡"}</div>
+          <div className="stat">
+            <span className="stat-label">起床达标</span>
+            <b>
+              {hits}
+              <i>天</i>
+            </b>
+            <span className="stat-hint">{last7.length ? `${Math.round((hits / last7.length) * 100)}% 达标` : "还没有打卡"}</span>
           </div>
-        </div>
-        <div className="toolbar">
-          <div className="muted">凌晨 0–6 点睡前打卡自动归到前一天</div>
-          <div className="btn-row">
-            <button type="button" disabled={punching} onClick={() => void punch("wake")}>起床打卡</button>
-            <button type="button" className="primary" disabled={punching} onClick={() => void punch("sleep")}>睡前打卡</button>
+          <div className="stat-actions">
+            <ViewToggle mode={view} onChange={setView} />
+            <button type="button" disabled={punching} onClick={() => void punch("wake")}>
+              起床打卡
+            </button>
+            <button type="button" className="primary" disabled={punching} onClick={() => void punch("sleep")}>
+              睡前打卡
+            </button>
           </div>
         </div>
         {items.length === 0 ? (
           <Empty title="还没有睡眠记录" body="平时点打卡，这里看历史、补卡。" action={() => ctx.openForm(module)} examples={["11 月 24 日 · 睡 00:40 → 起 07:30 · 6.8 小时"]} />
+        ) : view === "cards" ? (
+          <div className="list-grid is-sleep">
+            {items.map((item) => (
+              <article className="list-card sleep-card" key={String(item.id)}>
+                <div className="lc-top">
+                  <div className="lc-title">{fmtDay(item.record_date)}</div>
+                  <span className={`tag ${item.achieved ? "ok" : "warn"}`}>{item.achieved ? "达标" : "未达标"}</span>
+                </div>
+                <div className="sleep-time">
+                  {String(item.bed_time || "--:--")}
+                  <i>→</i>
+                  {String(item.wake_time || "--:--")}
+                </div>
+                <div className="lc-meta">
+                  <span className="lc-meta-text">{item.hours ? `${item.hours} 小时` : "还没有睡眠时长"}</span>
+                  <div className="lc-actions">
+                    <button type="button" className="ghost" onClick={() => ctx.openForm(module, item)}>
+                      编辑
+                    </button>
+                    <button type="button" className="ghost danger-text" onClick={() => void remove(item)}>
+                      删除
+                    </button>
+                  </div>
+                </div>
+              </article>
+            ))}
+          </div>
         ) : (
           <div className="stack">
             {items.map((item) => (
               <div className="panel row-panel" key={String(item.id)}>
                 <div className="row-copy">
-                  <div className="t">{fmtDay(item.record_date)} · {String(item.bed_time || "--:--")} → {String(item.wake_time || "--:--")}</div>
+                  <div className="t">
+                    {fmtDay(item.record_date)} · {String(item.bed_time || "--:--")} → {String(item.wake_time || "--:--")}
+                  </div>
                   <div className="s">{item.hours ? `${item.hours} 小时` : "还没有睡眠时长"}</div>
                 </div>
                 <span className={`tag ${item.achieved ? "ok" : "warn"}`}>{item.achieved ? "达标" : "未达标"}</span>
                 <div className="row-actions">
-                  <button type="button" className="ghost" onClick={() => ctx.openForm(module, item)}>编辑</button>
-                  <button type="button" className="ghost danger-text" onClick={() => void remove(item)}>删除</button>
+                  <button type="button" className="ghost" onClick={() => ctx.openForm(module, item)}>
+                    编辑
+                  </button>
+                  <button type="button" className="ghost danger-text" onClick={() => void remove(item)}>
+                    删除
+                  </button>
                 </div>
               </div>
             ))}
@@ -265,39 +399,100 @@ export function ModulePage({ module, ctx }: { module: string; ctx: AppContextVal
     const minutes = monthItems.reduce((sum, item) => sum + num(item.minutes), 0);
     return (
       <div>
-        <div className="kpi-grid two">
-          <div className="kpi">
-            <div className="label">{module === "focus" ? "本月专注" : "本月训练"}</div>
-            <div className="value">{module === "focus" ? Math.round((minutes / 60) * 10) / 10 : monthItems.length}<span>{module === "focus" ? "小时" : "次"}</span></div>
-            <div className="hint">{module === "focus" ? `${monthItems.length} 段` : `累计 ${minutes} 分钟`}</div>
+        <div className="stat-strip">
+          <div className="stat">
+            <span className="stat-label">{module === "focus" ? "本月专注" : "本月训练"}</span>
+            <b>
+              {module === "focus" ? Math.round((minutes / 60) * 10) / 10 : monthItems.length}
+              <i>{module === "focus" ? "小时" : "次"}</i>
+            </b>
+            <span className="stat-hint">{module === "focus" ? `${monthItems.length} 段` : `累计 ${minutes} 分钟`}</span>
           </div>
-          <div className="kpi">
-            <div className="label">记录总数</div>
-            <div className="value">{items.length}<span>条</span></div>
-            <div className="hint">{module === "focus" ? "一段一记" : "一周三次就够"}</div>
+          <div className="stat">
+            <span className="stat-label">记录总数</span>
+            <b>
+              {items.length}
+              <i>条</i>
+            </b>
+            <span className="stat-hint">{module === "focus" ? "一段一记" : "一周三次就够"}</span>
+          </div>
+          <div className="stat-actions">
+            <ViewToggle mode={view} onChange={setView} />
+            <button type="button" className="primary" onClick={() => ctx.openForm(module)}>
+              ＋ {MODULE_LABELS[module]}
+            </button>
           </div>
         </div>
-        {header}
         {items.length === 0 ? (
           <Empty title={`还没有${MODULE_LABELS[module]}`} body={module === "focus" ? "一段 45 分钟起算，学完顺手写收获。" : "练完顺手记一笔，不用写长。"} action={() => ctx.openForm(module)} examples={module === "focus" ? ["拆解 12 月投放预算 · 60 分钟", "《组织行为学》第 3 章 · 45 分钟 · 收获 + 怎么用"] : ["力量训练 45 分钟 · 中等强度"]} />
+        ) : view === "cards" ? (
+          <div className="list-grid is-record">
+            {items.map((item) => {
+              const title =
+                module === "focus" ? String(item.item || "未填事项") : Array.isArray(item.items) ? item.items.join(" / ") : "训练";
+              const parts = [
+                fmtDay(item.session_date || item.workout_date),
+                String(item.type || item.intensity || ""),
+                item.minutes ? `${item.minutes} 分钟` : "",
+                module === "workouts" && item.calories ? `${item.calories} 千卡` : "",
+              ].filter(Boolean);
+              const extra = module === "focus" ? item.takeaway : item.note;
+              return (
+                <article className="list-card" key={String(item.id)}>
+                  <div className="lc-top">
+                    <div className="lc-title">{title}</div>
+                  </div>
+                  <div className="lc-meta">
+                    <span className="lc-meta-text">
+                      {parts.map((part, index) => (
+                        <Fragment key={`${part}-${index}`}>
+                          {index ? <i>·</i> : null}
+                          <span>{part}</span>
+                        </Fragment>
+                      ))}
+                    </span>
+                    <div className="lc-actions">
+                      <button type="button" className="ghost" onClick={() => ctx.openForm(module, item)}>
+                        编辑
+                      </button>
+                      <button type="button" className="ghost danger-text" onClick={() => void remove(item)}>
+                        删除
+                      </button>
+                    </div>
+                  </div>
+                  {extra ? <p className="lc-note">{String(extra)}</p> : null}
+                </article>
+              );
+            })}
+          </div>
         ) : (
           <div className="stack">
-            {items.map((item) => (
-              <div className="panel row-panel" key={String(item.id)}>
-                <div className="row-copy">
-                  <div className="t">{String(item.item || (Array.isArray(item.items) ? item.items.join(" / ") : "训练"))}</div>
-                  <div className="s">
-                    {fmtDay(item.session_date || item.workout_date)} · {String(item.type || item.intensity || "")}
-                    {item.minutes ? ` · ${item.minutes} 分钟` : ""}
-                    {item.takeaway ? ` · ${String(item.takeaway)}` : ""}
+            {items.map((item) => {
+              const title =
+                module === "focus" ? String(item.item || "未填事项") : Array.isArray(item.items) ? item.items.join(" / ") : "训练";
+              return (
+                <div className="panel row-panel" key={String(item.id)}>
+                  <div className="row-copy">
+                    <div className="t">{title}</div>
+                    <div className="s">
+                      {fmtDay(item.session_date || item.workout_date)} · {String(item.type || item.intensity || "")}
+                      {item.minutes ? ` · ${item.minutes} 分钟` : ""}
+                      {module === "workouts" && item.calories ? ` · ${item.calories} 千卡` : ""}
+                      {item.takeaway ? ` · ${String(item.takeaway)}` : ""}
+                      {module === "workouts" && item.note ? ` · ${String(item.note)}` : ""}
+                    </div>
+                  </div>
+                  <div className="row-actions">
+                    <button type="button" className="ghost" onClick={() => ctx.openForm(module, item)}>
+                      编辑
+                    </button>
+                    <button type="button" className="ghost danger-text" onClick={() => void remove(item)}>
+                      删除
+                    </button>
                   </div>
                 </div>
-                <div className="row-actions">
-                  <button type="button" className="ghost" onClick={() => ctx.openForm(module, item)}>编辑</button>
-                  <button type="button" className="ghost danger-text" onClick={() => void remove(item)}>删除</button>
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>
@@ -352,26 +547,47 @@ export function ModulePage({ module, ctx }: { module: string; ctx: AppContextVal
                 </button>
               ))}
             </div>
-            <div className="stack" style={{ marginTop: 10 }}>
+            <div style={{ marginTop: 10 }}>
               {visible.length === 0 ? (
                 <Empty title="这个账户还没有记录" body="月底花两分钟填两个数：月初余额、月末余额。" action={() => ctx.openForm(module)} examples={["11 月 · 支付宝 · 期初 ¥12,000 → 期末 ¥13,400"]} />
               ) : (
-                visible.map((item) => (
-                  <div className="panel row-panel" key={String(item.id)}>
-                    <div className="row-copy">
-                      <div className="t">{String(item.account)} · {String(item.month).slice(0, 7)}</div>
-                      <div className="s">
-                        期初 ¥{num(item.opening).toLocaleString("zh-CN")} → 期末 ¥{num(item.closing).toLocaleString("zh-CN")}
-                        {item.note ? ` · ${String(item.note)}` : ""}
-                      </div>
+                <div className="money-scroll">
+                  <div className="money-table">
+                    <div className="money-head">
+                      <span className="h-acct">账户</span>
+                      <span className="h-month">月份</span>
+                      <span className="num h-open">期初</span>
+                      <span className="num h-close">期末</span>
+                      <span className="num h-net">净变动</span>
+                      <span className="h-note">备注</span>
+                      <span />
                     </div>
-                    <b className={num(item.net) >= 0 ? "up" : "down"}>{num(item.net) >= 0 ? "+" : ""}{num(item.net).toLocaleString("zh-CN")}</b>
-                    <div className="row-actions">
-                      <button type="button" className="ghost" onClick={() => ctx.openForm(module, item)}>编辑</button>
-                      <button type="button" className="ghost danger-text" onClick={() => void remove(item)}>删除</button>
-                    </div>
+                    {visible.map((item) => {
+                      const net = num(item.net);
+                      return (
+                        <div className="money-row" key={String(item.id)}>
+                          <span className="m-acct">{String(item.account)}</span>
+                          <span className="m-month">{String(item.month).slice(0, 7)}</span>
+                          <span className="num m-open">¥{num(item.opening).toLocaleString("zh-CN")}</span>
+                          <span className="num m-close">¥{num(item.closing).toLocaleString("zh-CN")}</span>
+                          <b className={`num m-net ${net >= 0 ? "up" : "down"}`}>
+                            {net >= 0 ? "+" : ""}
+                            {net.toLocaleString("zh-CN")}
+                          </b>
+                          <span className="m-note">{item.note ? String(item.note) : ""}</span>
+                          <span className="m-actions">
+                            <button type="button" className="ghost" onClick={() => ctx.openForm(module, item)}>
+                              编辑
+                            </button>
+                            <button type="button" className="ghost danger-text" onClick={() => void remove(item)}>
+                              删除
+                            </button>
+                          </span>
+                        </div>
+                      );
+                    })}
                   </div>
-                ))
+                </div>
               )}
             </div>
           </div>

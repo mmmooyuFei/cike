@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, errorText } from "../api";
+import { useViewMode, ViewToggle } from "../components";
 import type { AppContextValue, RecordItem } from "../types";
 
 type Filter = "all" | "today" | "overdue" | "done";
@@ -18,6 +19,7 @@ export function Todos({ ctx }: { ctx: AppContextValue }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [busyId, setBusyId] = useState<number | null>(null);
+  const [view, setView] = useViewMode();
 
   const load = async () => {
     setLoading(true);
@@ -99,8 +101,8 @@ export function Todos({ ctx }: { ctx: AppContextValue }) {
   };
 
   return (
-    <div>
-      <div className="toolbar">
+    <div className="todos-page">
+      <div className="toolbar todos-toolbar">
         <div className="chips">
           {(Object.keys(FILTER_LABEL) as Filter[]).map((key) => (
             <button type="button" key={key} className={`chip ${filter === key ? "on" : ""}`} onClick={() => setFilter(key)}>
@@ -108,24 +110,35 @@ export function Todos({ ctx }: { ctx: AppContextValue }) {
             </button>
           ))}
         </div>
-        <input
-          type="search"
-          value={query}
-          placeholder="搜索标题、备注、分类…"
-          aria-label="搜索短期待办"
-          onChange={(event) => setQuery(event.target.value)}
-        />
-        <button type="button" className="primary" onClick={() => ctx.openForm("todos")}>
-          ＋ 新增
-        </button>
+        <div className="toolbar-right">
+          <ViewToggle mode={view} onChange={setView} />
+          <input
+            type="search"
+            value={query}
+            placeholder="搜索标题、备注、分类…"
+            aria-label="搜索短期待办"
+            onChange={(event) => setQuery(event.target.value)}
+          />
+          <button type="button" className="primary" onClick={() => ctx.openForm("todos")}>
+            ＋ 新增
+          </button>
+        </div>
       </div>
 
       {loading ? (
-        <div className="stack">
-          {Array.from({ length: 4 }).map((_, index) => (
-            <div className="skeleton row-skeleton" key={index} />
-          ))}
-        </div>
+        view === "cards" ? (
+          <div className="list-grid">
+            {Array.from({ length: 8 }).map((_, index) => (
+              <div className="skeleton card-skeleton" key={index} />
+            ))}
+          </div>
+        ) : (
+          <div className="stack">
+            {Array.from({ length: 6 }).map((_, index) => (
+              <div className="skeleton row-skeleton" key={index} />
+            ))}
+          </div>
+        )
       ) : error ? (
         <div className="panel empty">
           <b>读取失败</b>
@@ -147,10 +160,54 @@ export function Todos({ ctx }: { ctx: AppContextValue }) {
             新增短期待办
           </button>
         </div>
+      ) : view === "cards" ? (
+        <div className="list-grid">
+          {visible.map((item) => {
+            const done = item.status === "done";
+            const due = item.due_date ? String(item.due_date).slice(0, 10) : "";
+            const late = !done && Boolean(due) && due < todayIso();
+            const priority = String(item.priority || "P1");
+            return (
+              <article className={`list-card ${done ? "is-done" : ""}`} key={String(item.id)}>
+                <div className="lc-top">
+                  <button
+                    type="button"
+                    className={`check ${done ? "on" : ""}`}
+                    disabled={busyId !== null}
+                    onClick={() => void toggle(item)}
+                    aria-label={done ? "标记为未完成" : "标记为已完成"}
+                  >
+                    {done ? "✓" : ""}
+                  </button>
+                  <div className="lc-title">{String(item.title)}</div>
+                  <span className={`tag ${priority === "P0" ? "hot" : priority === "P1" ? "warn" : ""}`}>{priority}</span>
+                </div>
+                {item.note ? <p className="lc-note">{String(item.note)}</p> : null}
+                <div className="lc-meta">
+                  <span className="lc-meta-text">
+                    <span>{String(item.category || "工作")}</span>
+                    <i>·</i>
+                    <span className={late ? "due late" : "due"}>{due || "未设截止"}</span>
+                    {late ? <span className="late-flag">逾期</span> : null}
+                  </span>
+                  <div className="lc-actions">
+                    <button type="button" className="ghost" onClick={() => ctx.openForm("todos", item)}>
+                      编辑
+                    </button>
+                    <button type="button" className="ghost danger-text" onClick={() => void remove(item)}>
+                      删除
+                    </button>
+                  </div>
+                </div>
+              </article>
+            );
+          })}
+        </div>
       ) : (
         <div className="stack">
           {visible.map((item) => {
             const done = item.status === "done";
+            const priority = String(item.priority || "P1");
             return (
               <div className={`panel todo ${done ? "is-done" : ""}`} key={String(item.id)}>
                 <button
@@ -158,9 +215,9 @@ export function Todos({ ctx }: { ctx: AppContextValue }) {
                   className={`check ${done ? "on" : ""}`}
                   disabled={busyId !== null}
                   onClick={() => void toggle(item)}
-                  aria-label="切换完成"
+                  aria-label={done ? "标记为未完成" : "标记为已完成"}
                 >
-                  ✓
+                  {done ? "✓" : ""}
                 </button>
                 <div className="row-copy">
                   <div className="t">{String(item.title)}</div>
@@ -169,9 +226,7 @@ export function Todos({ ctx }: { ctx: AppContextValue }) {
                     {item.note ? ` · ${String(item.note)}` : ""}
                   </div>
                 </div>
-                <span className={`tag ${item.priority === "P0" ? "hot" : item.priority === "P1" ? "warn" : ""}`}>
-                  {String(item.priority || "P1")}
-                </span>
+                <span className={`tag ${priority === "P0" ? "hot" : priority === "P1" ? "warn" : ""}`}>{priority}</span>
                 <div className="row-actions">
                   <button type="button" className="ghost" onClick={() => ctx.openForm("todos", item)}>
                     编辑

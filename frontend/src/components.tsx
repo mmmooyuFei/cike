@@ -2,6 +2,69 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ChangeE
 import { api, errorText } from "./api";
 import type { HabitItem, RecordItem } from "./types";
 
+/* ==========================================================================
+   列表视图切换：卡片 / 列表
+   偏好存在 localStorage，全站统一；各页面把开关放在自己右上角的操作区。
+   ========================================================================== */
+export type ViewMode = "cards" | "list";
+
+const VIEW_KEY = "cike_view_mode";
+
+export function useViewMode(): [ViewMode, (mode: ViewMode) => void] {
+  const [mode, setMode] = useState<ViewMode>(() => {
+    try {
+      return localStorage.getItem(VIEW_KEY) === "list" ? "list" : "cards";
+    } catch {
+      return "cards";
+    }
+  });
+  const update = (next: ViewMode) => {
+    setMode(next);
+    try {
+      localStorage.setItem(VIEW_KEY, next);
+    } catch {
+      /* 隐私模式下写不了就算了，只影响本次 */
+    }
+  };
+  return [mode, update];
+}
+
+export function ViewToggle({ mode, onChange }: { mode: ViewMode; onChange: (mode: ViewMode) => void }) {
+  return (
+    <div className="view-toggle" role="group" aria-label="切换卡片或列表视图">
+      <button
+        type="button"
+        className={mode === "cards" ? "on" : ""}
+        aria-pressed={mode === "cards"}
+        title="卡片视图"
+        onClick={() => onChange("cards")}
+      >
+        <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+          <rect x="1.5" y="1.5" width="5.5" height="5.5" rx="1.2" />
+          <rect x="9" y="1.5" width="5.5" height="5.5" rx="1.2" />
+          <rect x="1.5" y="9" width="5.5" height="5.5" rx="1.2" />
+          <rect x="9" y="9" width="5.5" height="5.5" rx="1.2" />
+        </svg>
+        <span>卡片</span>
+      </button>
+      <button
+        type="button"
+        className={mode === "list" ? "on" : ""}
+        aria-pressed={mode === "list"}
+        title="列表视图"
+        onClick={() => onChange("list")}
+      >
+        <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+          <rect x="1.5" y="2.5" width="13" height="2.6" rx="1.2" />
+          <rect x="1.5" y="6.7" width="13" height="2.6" rx="1.2" />
+          <rect x="1.5" y="10.9" width="13" height="2.6" rx="1.2" />
+        </svg>
+        <span>列表</span>
+      </button>
+    </div>
+  );
+}
+
 export function Sheet({
   open,
   title,
