@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, errorText } from "../api";
+import { milestoneView } from "../milestone";
 import type { AppContextValue, HabitItem, Overview, RecordItem } from "../types";
 
 function fmtMinutes(minutes: number): { value: string; unit: string } {
@@ -504,16 +505,26 @@ export function Dashboard({ ctx }: { ctx: AppContextValue }) {
                 data.milestones.map((item) => {
                   const left = daysLeft(item.target_date, data.today);
                   const leftText = left === null ? "" : left < 0 ? ` · 超期 ${Math.abs(left)} 天` : ` · 剩 ${left} 天`;
+                  const milestone = milestoneView(item.total, item.progress, item.next_step);
                   return (
                     <div className="row-item" key={String(item.id)}>
                       <div className="row-copy">
                         <div className="t">{String(item.title)}{leftText}</div>
                         <div className="s">{String(item.metric || item.next_step || "还没有下一步")}</div>
-                        <div className="prog">
+                        <div className={`prog ${milestone.anchorPercent !== null ? "has-mark" : ""}`}>
                           <i style={{ width: `${Math.min(100, Math.max(0, Number(item.progress || 0)))}%` }} />
+                          {milestone.anchorPercent !== null ? (
+                            <span
+                              className="prog-mark"
+                              style={{ left: `${milestone.anchorPercent}%` }}
+                              role="img"
+                              aria-label={milestone.anchorTitle || "下一步进度"}
+                              title={milestone.anchorTitle || undefined}
+                            />
+                          ) : null}
                         </div>
                       </div>
-                      <span className="tag">{Number(item.progress || 0)}%</span>
+                      <span className="tag">{milestone.progressLabel || `${Number(item.progress || 0)}%`}</span>
                     </div>
                   );
                 })

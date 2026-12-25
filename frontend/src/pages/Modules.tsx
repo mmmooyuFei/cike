@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useState } from "react";
 import { api, errorText } from "../api";
 import { MODULE_LABELS, useViewMode, ViewToggle } from "../components";
+import { milestoneView } from "../milestone";
 import type { AppContextValue, RecordItem } from "../types";
 
 function isoToday(): string {
@@ -145,44 +146,56 @@ export function ModulePage({ module, ctx }: { module: string; ctx: AppContextVal
           <Empty title="还没有里程碑" body="只写真正在乎的，五件起。" action={() => ctx.openForm(module)} examples={["月利润稳定过 150 万 · Q4", "体重降到 75kg 以内 · 全年"]} />
         ) : (
           <div className="cards">
-            {items.map((item) => (
-              <article
-                className="panel card"
-                key={String(item.id)}
-                role="button"
-                tabIndex={0}
-                onClick={() => ctx.openForm(module, item)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter" || event.key === " ") {
-                    event.preventDefault();
-                    ctx.openForm(module, item);
-                  }
-                }}
-              >
-                <div className="card-top">
-                  <span className={`tag ${item.status === "已完成" ? "ok" : item.status === "已放弃" ? "warn" : ""}`}>{String(item.status || "进行中")}</span>
-                  <div className="row-actions">
-                    <span className="muted">{String(item.quarter || "")}</span>
-                    <button
-                      type="button"
-                      className="ghost danger-text"
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        void remove(item);
-                      }}
-                    >
-                      删除
-                    </button>
+            {items.map((item) => {
+              const milestone = milestoneView(item.total, item.progress, item.next_step);
+              return (
+                <article
+                  className="panel card"
+                  key={String(item.id)}
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => ctx.openForm(module, item)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" || event.key === " ") {
+                      event.preventDefault();
+                      ctx.openForm(module, item);
+                    }
+                  }}
+                >
+                  <div className="card-top">
+                    <span className={`tag ${item.status === "已完成" ? "ok" : item.status === "已放弃" ? "warn" : ""}`}>{String(item.status || "进行中")}</span>
+                    <div className="row-actions">
+                      <span className="muted">{String(item.quarter || "")}</span>
+                      <button
+                        type="button"
+                        className="ghost danger-text"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          void remove(item);
+                        }}
+                      >
+                        删除
+                      </button>
+                    </div>
                   </div>
-                </div>
-                <h3 className="card-title">{String(item.title)}</h3>
-                <div className="card-meta">{String(item.metric || item.next_step || "还没有衡量标准")}</div>
-                <div className="prog">
-                  <i style={{ width: `${Math.min(100, Math.max(0, num(item.progress)))}%` }} />
-                </div>
-                <div className="card-meta">{num(item.progress)}%</div>
-              </article>
-            ))}
+                  <h3 className="card-title">{String(item.title)}</h3>
+                  <div className="card-meta">{String(item.metric || item.next_step || "还没有衡量标准")}</div>
+                  <div className={`prog ${milestone.anchorPercent !== null ? "has-mark" : ""}`}>
+                    <i style={{ width: `${Math.min(100, Math.max(0, num(item.progress)))}%` }} />
+                    {milestone.anchorPercent !== null ? (
+                      <span
+                        className="prog-mark"
+                        style={{ left: `${milestone.anchorPercent}%` }}
+                        role="img"
+                        aria-label={milestone.anchorTitle || "下一步进度"}
+                        title={milestone.anchorTitle || undefined}
+                      />
+                    ) : null}
+                  </div>
+                  <div className="card-meta">{milestone.progressLabel || `${num(item.progress)}%`}</div>
+                </article>
+              );
+            })}
           </div>
         )}
       </div>

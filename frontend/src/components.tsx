@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import { api, errorText } from "./api";
+import { milestoneView } from "./milestone";
 import type { HabitItem, RecordItem } from "./types";
 
 /* ==========================================================================
@@ -109,6 +110,7 @@ type Field = {
   placeholder?: string;
   required?: boolean;
   hint?: string;
+  step?: string;
 };
 
 export const FORMS: Record<string, Field[]> = {
@@ -126,8 +128,15 @@ export const FORMS: Record<string, Field[]> = {
     { name: "target_date", label: "目标日期", type: "date" },
     { name: "metric", label: "衡量标准", type: "text", placeholder: "做到什么程度算完成", hint: "写成能判断真假的一句，比如「连续 3 个月过 150 万」" },
     { name: "status", label: "状态", type: "select", options: ["未开始", "进行中", "已完成", "已放弃"] },
-    { name: "progress", label: "进度 %", type: "number", hint: "0–100" },
-    { name: "next_step", label: "下一步", type: "text" },
+    { name: "total", label: "总额", type: "number", step: "any", hint: "可填小数；留空时只显示百分比，不显示 N" },
+    { name: "progress", label: "进度 %", type: "number", step: "any", hint: "0–100，可填小数" },
+    {
+      name: "next_step",
+      label: "下一步",
+      type: "text",
+      placeholder: "67% / 336 / 336/500，或直接写下一步做什么",
+      hint: "填百分比、数值或「数值/总额」会自动换算；其他文字原样保存，不计算",
+    },
     { name: "review", label: "复盘", type: "textarea" },
   ],
   daily: [
@@ -332,6 +341,7 @@ export function RecordForm({
   const fields = FORMS[module] || [];
   const [values, setValues] = useState<Record<string, string>>(() => initialValues(module, item));
   const [saving, setSaving] = useState(false);
+  const milestone = module === "milestones" ? milestoneView(values.total, values.progress, values.next_step) : null;
 
   const submit = async () => {
     if (saving) return;
@@ -444,11 +454,18 @@ export function RecordForm({
               type={field.type === "tags" ? "text" : field.type}
               value={values[field.name] || ""}
               placeholder={field.placeholder}
+              step={field.step}
               onChange={(event) => setValues({ ...values, [field.name]: event.target.value })}
             />
           )}
           {field.type === "tags" ? <div className="field-hint">用逗号分隔多个项目</div> : null}
           {field.hint ? <div className="field-hint">{field.hint}</div> : null}
+          {milestone && field.name === "progress" && milestone.currentN !== null ? (
+            <div className="field-hint computed">{`当前 N = ${milestone.currentN}/${milestone.totalText}`}</div>
+          ) : null}
+          {milestone && field.name === "next_step" && milestone.nextN !== null ? (
+            <div className="field-hint computed">{`下一步 N = ${milestone.nextN}/${milestone.totalText}`}</div>
+          ) : null}
         </div>
       ))}
       <div className="form-actions">
@@ -734,4 +751,3 @@ export function ReviewForm({
     </div>
   );
 }
-

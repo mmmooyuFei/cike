@@ -29,6 +29,7 @@ def init_db() -> None:
 
     Base.metadata.create_all(engine)
     _ensure_session_columns()
+    _ensure_milestone_columns()
 
 
 def _ensure_session_columns() -> None:
@@ -46,3 +47,25 @@ def _ensure_session_columns() -> None:
         for name, statement in additions.items():
             if name not in existing:
                 connection.execute(text(statement))
+
+
+def _ensure_milestone_columns() -> None:
+    """为已有库补上里程碑的总额，并把进度放宽为小数。"""
+    inspector = inspect(engine)
+    if "milestones" not in inspector.get_table_names():
+        return
+    columns = {column["name"]: column for column in inspector.get_columns("milestones")}
+    statements: list[str] = []
+    if "total" not in columns:
+        statements.append("ALTER TABLE milestones ADD COLUMN total NUMERIC(18, 4)")
+    if engine.dialect.name == "postgresql":
+        progress = columns.get("progress")
+        if progress is not None and not str(progress["type"]).upper().startswith("NUMERIC"):
+            statements.append(
+                "ALTER TABLE milestones ALTER COLUMN progress TYPE NUMERIC(12, 4) USING progress::numeric"
+            )
+    if not statements:
+        return
+    with engine.begin() as connection:
+        for statement in statements:
+            connection.execute(text(statement))

@@ -220,6 +220,36 @@ def test_milestone_completed_at_not_reset(client):
     assert reopened.json()["item"]["completed_at"] is None
 
 
+def test_milestone_total_decimal_progress_and_free_text(client):
+    headers = login(client)
+    created = client.post(
+        "/api/data/milestones",
+        json={
+            "title": "带总额的里程碑",
+            "total": 500.5,
+            "progress": 67.2,
+            "next_step": "336/500",
+        },
+        headers=headers,
+    )
+    assert created.status_code == 200, created.text
+    item = created.json()["item"]
+    assert item["total"] == 500.5
+    assert item["progress"] == 67.2
+    assert item["next_step"] == "336/500"
+
+    cleared = client.patch(
+        f"/api/data/milestones/{item['id']}",
+        json={"total": None, "next_step": "先学习ai的基础应用跟底层逻辑"},
+        headers=headers,
+    )
+    assert cleared.status_code == 200, cleared.text
+    updated = cleared.json()["item"]
+    assert updated["total"] is None
+    assert updated["progress"] == 67.2
+    assert updated["next_step"] == "先学习ai的基础应用跟底层逻辑"
+
+
 def test_money_note_only_keeps_totals(client):
     headers = login(client)
     created = client.post(
